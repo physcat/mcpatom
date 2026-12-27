@@ -7,7 +7,7 @@ include = ["mcpatom.py"]
 
 [project]
 name = "mcpatom"
-version = "0.3.0"
+version = "0.4.0"
 description = "A minimal single-file Python MCP Server SDK"
 readme = "README.md"
 license = "MIT"

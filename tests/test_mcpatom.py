@@ -1,7 +1,9 @@
 import contextlib
+import http.client
 import io
 import json
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -555,6 +557,38 @@ def test_http_rejected_body_is_not_smuggled(http_url):
             pass
     assert received.startswith(b"HTTP/1.1 403 Forbidden")
     assert b"200 OK" not in received
+
+
+def test_http_client_disconnect_is_not_reported(capsys):
+    """A client that gives up on a slow call is normal, not a traceback on stderr."""
+    s, called, release, threads = Server("t"), threading.Event(), threading.Event(), []
+
+    @s.tool
+    def slow() -> str:
+        threads.append(threading.current_thread())
+        called.set()
+        release.wait(5)
+        return "done"
+
+    call = b'{"id":1,"method":"tools/call","params":{"name":"slow"}}'
+    with s._http_server("127.0.0.1", 0) as httpd:
+        threading.Thread(target=lambda: httpd.serve_forever(poll_interval=0.01), daemon=True).start()
+        with socket.create_connection(("127.0.0.1", httpd.server_port)) as sock:
+            sock.sendall(b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\n\r\n%s" % (len(call), call))
+            assert called.wait(5)
+            # a zero linger resets the connection, so the server's first write fails
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        release.set()
+        threads[0].join(5)
+        httpd.shutdown()
+    assert not threads[0].is_alive()
+    assert capsys.readouterr().err == ""
+
+
+def test_http_other_errors_are_reported(http_url, capsys):
+    with pytest.raises(http.client.RemoteDisconnected):
+        http_request(http_url + "/mcp", PING, {"Content-Length": "x"})
+    assert "ValueError" in capsys.readouterr().err
 
 
 def test_http_allowed_origins():

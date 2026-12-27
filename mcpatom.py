@@ -221,6 +221,13 @@ def _content_block(item) -> dict:
     return {"type": "text", "text": item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)}
 
 
+class _HTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # a client hanging up mid-call is normal, not a traceback on stderr
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class Server:
     def __init__(self, name: str, *, version: str = "0.0.0", instructions: str | None = None):
         self.name = name
@@ -511,7 +518,7 @@ class Server:
             def do_GET(self):
                 self._send(405, allow="POST")  # opening an SSE stream: unsupported, deliberately
 
-        return ThreadingHTTPServer((host, port), Handler)
+        return _HTTPServer((host, port), Handler)
 
     def serve_http(self, port: int, *, host: str = "127.0.0.1", allowed_origins: Iterable[str] | None = None) -> None:
         """Serve streamable HTTP at /mcp until interrupted.
